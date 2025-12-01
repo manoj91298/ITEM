@@ -1,0 +1,72 @@
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: sterna_assets_db
+    environment:
+      POSTGRES_DB: sterna_assets
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: secure_password_123
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sterna_assets"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - sterna_network
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sterna_assets_web
+    environment:
+      POSTGRES_DB: sterna_assets
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: secure_password_123
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      DATABASE_URL: postgresql://postgres:secure_password_123@db:5432/sterna_assets
+      SECRET_KEY: your-super-secret-key-change-in-production
+      ACCESS_TOKEN_EXPIRE_HOURS: 8
+      SQL_ECHO: "false"
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./:/app:delegated
+      - ./barcodes:/app/barcodes
+      - ./qrcodes:/app/qrcodes
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    networks:
+      - sterna_network
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: sterna_assets_frontend
+    ports:
+      - "3000:80"
+    environment:
+      REACT_APP_API_URL: http://localhost:8000
+    depends_on:
+      - web
+    networks:
+      - sterna_network
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+
+networks:
+  sterna_network:
+    driver: bridge
